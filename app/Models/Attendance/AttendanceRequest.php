@@ -7,9 +7,12 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
+use App\Mail\Requests\RequestDecisionMail;
 use App\Models\Holiday\Holiday;
 use App\Models\Leave\LeaveRequest;
+use App\Models\User;
 use App\Scopes\TrashScope;
+use Illuminate\Support\Facades\Mail;
 
 /**
  * Attendance Management → Daily Attendance.
@@ -54,6 +57,9 @@ class AttendanceRequest extends Model
 
     /** How far back "missed attendance" looks for unmarked working days. */
     public const MISSED_LOOKBACK_DAYS = 30;
+
+    /** How far back HR/Admin may go when backfilling missed attendance for any month. */
+    public const MISSED_LOOKBACK_DAYS_HR = 365;
 
     protected $fillable = [
         'request_no',
@@ -109,6 +115,18 @@ class AttendanceRequest extends Model
     public static function isManager(): bool
     {
         return CheckUserRole(ROLE_MANAGER) || isAdmin();
+    }
+
+    /** HR (and Admin) can mark attendance for any month; everyone else is limited to the current month. */
+    public static function canMarkAnyMonth(): bool
+    {
+        return CheckUserRole(ROLE_HR) || isAdmin();
+    }
+
+    /** The earliest attendance_date allowed for the logged-in user, or null when there is no lower bound (HR/Admin). */
+    public static function minAllowedDate(): ?string
+    {
+        return static::canMarkAnyMonth() ? null : now()->startOfMonth()->format('Y-m-d');
     }
 
     /** The masters_employee row linked to a login. */
@@ -253,7 +271,8 @@ class AttendanceRequest extends Model
     /**
      * Working days in the last MISSED_LOOKBACK_DAYS (never before the employee's
      * joining date) that this employee has not marked attendance for and is not
-     * on leave for. Most recent first.
+     * on leave for. Most recent first. Restricted to the current month unless
+     * the logged-in user can mark any month (see canMarkAnyMonth()).
      */
     public static function missedDates($employeeId): array
     {
@@ -263,11 +282,18 @@ class AttendanceRequest extends Model
         }
 
         $end = now()->subDay()->startOfDay();
-        $start = now()->subDays(self::MISSED_LOOKBACK_DAYS)->startOfDay();
+        $lookbackDays = static::canMarkAnyMonth() ? self::MISSED_LOOKBACK_DAYS_HR : self::MISSED_LOOKBACK_DAYS;
+        $start = now()->subDays($lookbackDays)->startOfDay();
         if (!empty($employee->joining_date)) {
             $joining = Carbon::parse($employee->joining_date)->startOfDay();
             if ($joining->gt($start)) {
                 $start = $joining;
+            }
+        }
+        if (!static::canMarkAnyMonth()) {
+            $startOfMonth = now()->startOfMonth()->startOfDay();
+            if ($startOfMonth->gt($start)) {
+                $start = $startOfMonth;
             }
         }
         if ($start->gt($end)) {
@@ -410,6 +436,17 @@ class AttendanceRequest extends Model
         return $query->orderBy('attendance_request.attendance_date')->get();
     }
 
+    /** Every pending attendance request, for the daily reminder command (no logged-in approver to scope to). */
+    public static function pendingAll()
+    {
+        return static::query()
+            ->leftJoin('masters_employee as e', 'e.id', '=', 'attendance_request.employee_id')
+            ->select('attendance_request.*', 'e.emp_name')
+            ->where('attendance_request.request_status', self::PENDING)
+            ->orderBy('attendance_request.attendance_date')
+            ->get();
+    }
+
     /* ------------------------------------------------------------------
      |  Workflow
      * ------------------------------------------------------------------ */
@@ -537,7 +574,34 @@ class AttendanceRequest extends Model
             $message = 'Your attendance for ' . $this->attendance_date->format('d-m-Y') . ' (' . $this->request_no . ') was ' . $word . ' by ' . Auth::user()->name;
 
             $this->notify($this->created_by, 'Attendance ' . ucfirst($word), $message);
+            $this->sendDecisionMail($decision, $remarks);
         });
+    }
+
+    /** Email the employee and HR that this attendance request was approved/rejected. */
+    private function sendDecisionMail(int $decision, ?string $remarks): void
+    {
+        $employeeUser = User::find($this->created_by);
+        if (!$employeeUser || !$employeeUser->email) {
+            return;
+        }
+
+        $details = [
+            'recipient_name' => $employeeUser->name,
+            'module' => 'Attendance',
+            'request_no' => $this->request_no,
+            'employee_name' => getEmployeename($this->employee_id),
+            'decision' => $decision === self::APPROVED ? 'Approved' : 'Rejected',
+            'acted_by' => Auth::user()->name,
+            'remarks' => $remarks,
+            'rows' => [
+                ['label' => 'Attendance Date', 'value' => $this->attendance_date->format('d-m-Y')],
+                ['label' => 'Type', 'value' => self::TYPE_LABELS[$this->attendance_type] ?? '-'],
+            ],
+            'view_url' => admin_url('attendance-management/daily-attendance/view/' . encryptId($this->id)),
+        ];
+
+        Mail::to($employeeUser->email)->cc(User::hrEmails())->queue(new RequestDecisionMail($details));
     }
 
     private function applyDecision(int $decision, ?string $remarks, string $logAction): void

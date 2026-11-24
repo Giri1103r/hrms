@@ -1030,4 +1030,20 @@ class CronController extends Controller
             return response()->json(['message' => 'No jobs in the Medicine Issuance Import queue to process', 'exit_code' => 0]);
         }
     }
+
+    /** Daily reminder to employees who did not mark attendance for the previous working day. Self-guards against duplicate sends if pinged more than once a day. */
+    public function attendanceUnmarkedReminder()
+    {
+        $exitCode = Artisan::call('attendance:remind-unmarked');
+        Session::invalidate();
+        return response()->json(['message' => trim(Artisan::output()), 'exit_code' => $exitCode]);
+    }
+
+    /** Daily digest to managers and requesters about Attendance / Shift Change requests still pending approval. Self-guards against duplicate sends if pinged more than once a day. */
+    public function pendingApprovalReminder()
+    {
+        $exitCode = Artisan::call('requests:remind-pending-approval');
+        Session::invalidate();
+        return response()->json(['message' => trim(Artisan::output()), 'exit_code' => $exitCode]);
+    }
 }

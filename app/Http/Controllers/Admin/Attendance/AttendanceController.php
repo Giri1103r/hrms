@@ -81,6 +81,7 @@ class AttendanceController extends Controller
             'isManager' => $isManager,
             'reports' => $isManager ? AttendanceRequest::reportingEmployees() : collect(),
             'typeList' => AttendanceRequest::TYPE_LABELS,
+            'minDate' => AttendanceRequest::minAllowedDate(),
         ]);
     }
 
@@ -103,9 +104,14 @@ class AttendanceController extends Controller
             ->values()
             ->all();
 
+        $minDate = AttendanceRequest::minAllowedDate();
+
         $validator = validator($request->all() + ['selected_employee_ids' => $selected], [
             'selected_employee_ids' => ['required', 'array', 'min:1'],
-            'attendance_date' => ['required', 'date', 'before_or_equal:today'],
+            'attendance_date' => array_filter([
+                'required', 'date', 'before_or_equal:today',
+                $minDate ? 'after_or_equal:' . $minDate : null,
+            ]),
             'attendance_type' => ['required', 'in:' . implode(',', array_keys(AttendanceRequest::TYPE_LABELS))],
             'reason' => ['nullable', 'string', 'max:500'],
         ], [
@@ -113,6 +119,7 @@ class AttendanceController extends Controller
             'selected_employee_ids.min' => 'Please select at least one employee',
             'attendance_date.required' => 'Please select the attendance date',
             'attendance_date.before_or_equal' => 'Attendance cannot be marked for a future date',
+            'attendance_date.after_or_equal' => 'Attendance can only be marked for the current month',
             'attendance_type.required' => 'Please select the attendance type',
         ]);
 
@@ -176,7 +183,7 @@ class AttendanceController extends Controller
         return view('admin.attendance.daily.missed', [
             'dates' => collect(AttendanceRequest::missedDates($self->id)),
             'typeList' => AttendanceRequest::TYPE_LABELS,
-            'lookbackDays' => AttendanceRequest::MISSED_LOOKBACK_DAYS,
+            'lookbackDays' => AttendanceRequest::canMarkAnyMonth() ? AttendanceRequest::MISSED_LOOKBACK_DAYS_HR : AttendanceRequest::MISSED_LOOKBACK_DAYS,
         ]);
     }
 

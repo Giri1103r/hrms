@@ -5,20 +5,25 @@ namespace App\Models\Leave;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
+use App\Models\OrganizationSetting;
+
 /**
  * Leave balance rules.
  *
  *  - Credit: each leave type's monthly_credit (masters_leave_type) is added at
- *    the START of every month. On 1 Jan an employee has 1 month's credit, on
- *    1 Feb 2 months', and so on. An employee who joins mid-year is credited
- *    from their joining month.
+ *    the START of every month of the financial year (Administration >
+ *    Organization Settings). On the FY's first month an employee has 1
+ *    month's credit, the second month 2 months', and so on. An employee who
+ *    joins mid-year is credited from their joining month.
  *  - Usage: Pending and Confirmed leave both hold the balance (paid_days).
  *    Cancelled leave gives it back, because it is simply not counted.
  *  - Loss of Pay: days beyond the available balance are saved as lop_days
  *    and never reduce the balance.
- *  - Reset: credit and usage are worked out per calendar year, so unused
- *    leave is usable until 31 Dec and the balance starts again on 1 Jan.
- *    Nothing has to run at year end.
+ *  - Reset: credit and usage are worked out per financial year (see
+ *    OrganizationSetting::financialYearBounds()), so unused leave is usable
+ *    until the FY's last day and the balance starts again on the next FY's
+ *    first day. Nothing has to run at year end. `$year` below is always the
+ *    FY's start year (e.g. 2026 for FY "2026-27"), matching leave_request.leave_year.
  *  - Day count: Sundays and active holidays (holiday table) are not counted.
  */
 class LeaveBalance
@@ -71,7 +76,7 @@ class LeaveBalance
     /** Balance of every active leave type for an employee, as of today. */
     public static function summary($employee, ?int $year = null): array
     {
-        $year = $year ?: (int) date('Y');
+        $year = $year ?: OrganizationSetting::financialYearStartYear();
 
         return DB::table('masters_leave_type')
             ->where('status', 1)
@@ -88,10 +93,11 @@ class LeaveBalance
      */
     public static function split($employee, $leaveType, Carbon $from, float $totalDays, $exceptRequestId = null): array
     {
-        $year = (int) $from->year;
+        $year = OrganizationSetting::financialYearStartYear($from);
         $asOf = $from->greaterThan(Carbon::today()) ? $from->copy() : Carbon::today();
-        if ($asOf->year > $year) {
-            $asOf = Carbon::create($year, 12, 31);
+        $fyEnd = OrganizationSetting::financialYearBoundsForStartYear($year)['end'];
+        if ($asOf->gt($fyEnd)) {
+            $asOf = $fyEnd->copy();
         }
 
         $balance = static::for($employee, $leaveType, $year, $asOf, $exceptRequestId);
@@ -104,22 +110,24 @@ class LeaveBalance
         ];
     }
 
-    /** Months credited in $year up to and including the month of $asOf. */
+    /** Months credited in financial year $year (its start year) up to and including the FY-month of $asOf. */
     public static function creditedMonths($employee, int $year, Carbon $asOf): int
     {
-        if ($asOf->year < $year) {
+        $bounds = OrganizationSetting::financialYearBoundsForStartYear($year);
+        if ($asOf->lt($bounds['start'])) {
             return 0;
         }
-        $lastMonth = $asOf->year > $year ? 12 : (int) $asOf->month;
+        $effectiveAsOf = $asOf->gt($bounds['end']) ? $bounds['end'] : $asOf;
+        $lastMonth = ($effectiveAsOf->year - $year) * 12 + ($effectiveAsOf->month - $bounds['start']->month) + 1;
 
         $firstMonth = 1;
         if (!empty($employee->joining_date)) {
             $joined = Carbon::parse($employee->joining_date);
-            if ($joined->year > $year) {
+            if ($joined->gt($bounds['end'])) {
                 return 0;
             }
-            if ($joined->year === $year) {
-                $firstMonth = (int) $joined->month;
+            if ($joined->gte($bounds['start'])) {
+                $firstMonth = ($joined->year - $year) * 12 + ($joined->month - $bounds['start']->month) + 1;
             }
         }
 

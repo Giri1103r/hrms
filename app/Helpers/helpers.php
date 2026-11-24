@@ -1206,26 +1206,14 @@ if (!function_exists('removeSpace')) {
 }
 
 if (!function_exists('get_financial_year_dates')) {
+    /** The configured Financial Year (Administration > Organization Settings) containing $input_date. */
     function get_financial_year_dates($input_date = null)
     {
-        if ($input_date === null) {
-            $input_date = date('Y-m-d');
-        }
-
-        $dateComparison = date('m-d', strtotime($input_date));
-
-        if ($dateComparison < '04-01') {
-            $currentYear = date('Y', strtotime($input_date)) - 1;
-        } else {
-            $currentYear = date('Y', strtotime($input_date));
-        }
-
-        $financialYearStart = date('Y-04-01', strtotime($currentYear . '-04-01'));
-        $financialYearEnd = date('Y-03-31', strtotime(($currentYear + 1) . '-03-31'));
+        $bounds = \App\Models\OrganizationSetting::financialYearBounds($input_date);
 
         return [
-            'start_date' => $financialYearStart,
-            'end_date' => $financialYearEnd
+            'start_date' => $bounds['start']->format('Y-m-d'),
+            'end_date' => $bounds['end']->format('Y-m-d'),
         ];
     }
 }

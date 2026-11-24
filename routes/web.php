@@ -74,6 +74,9 @@ Route::get('queuehigh', [CronController::class, 'queueHigh']);
 Route::get('queuedefault', [CronController::class, 'queueDefault']);
 Route::get('queueemail', [CronController::class, 'queueEmail']);
 
+Route::get('cron/attendance/remind-unmarked', [CronController::class, 'attendanceUnmarkedReminder']);
+Route::get('cron/requests/remind-pending-approval', [CronController::class, 'pendingApprovalReminder']);
+
 
 Route::get('cron/master/work/all-details-temp', [CronController::class, 'workMasterAllDetailsTemp']);
 Route::get('cron/master/workmastertemp', [CronController::class, 'workMasterTemp']);
@@ -152,6 +155,14 @@ Route::middleware(['securityheader'])->group(function () {
             // Old Settings address, kept so bookmarks keep working.
             Route::get('settings', fn () => redirect(admin_url('administration/settings/list')
                 . (request()->getQueryString() ? '?' . request()->getQueryString() : '')));
+
+            /* Administration > Organization Settings (Admin/HR only, enforced in the controller) */
+            Route::controller(\App\Http\Controllers\Admin\OrganizationSettingsController::class)
+                ->prefix('administration/organization-settings')
+                ->group(function () {
+                    Route::get('/', 'edit');
+                    Route::post('/', 'update');
+                });
 
 
             Route::group(['prefix' => 'dashboard/'], function () {

@@ -289,14 +289,11 @@
                                         <h5>Signature</h5>
                                         <p class="section-hint">Used on approvals and printed documents. JPG or PNG, up to 2 MB.</p>
                                         <div class="d-flex align-items-center gap-3 flex-wrap">
-                                            @if ($user->signature_upload)
-                                                <img src="{{ url($user->signature_upload) }}" alt="Signature" class="settings-signature">
-                                            @else
-                                                <span class="text-muted small">No signature uploaded.</span>
-                                            @endif
+                                            <img src="{{ $user->signature_upload ? url($user->signature_upload) : '' }}" alt="Signature" class="settings-signature {{ $user->signature_upload ? '' : 'd-none' }}" id="signaturePreview">
+                                            <span class="text-muted small {{ $user->signature_upload ? 'd-none' : '' }}" id="signaturePlaceholder">No signature uploaded.</span>
                                             <form method="POST" action="{{ admin_url('administration/settings/signature') }}" enctype="multipart/form-data" class="d-flex gap-2 flex-wrap align-items-center">
                                                 @csrf
-                                                <input type="file" name="signature" class="form-control form-control-sm" style="max-width: 240px;" accept=".jpg,.jpeg,.png">
+                                                <input type="file" name="signature" id="signatureInput" class="form-control form-control-sm" style="max-width: 240px;" accept=".jpg,.jpeg,.png">
                                                 <button type="submit" class="btn btn-sm btn-primary">Upload</button>
                                             </form>
                                         </div>
@@ -572,6 +569,14 @@
             $('#avatarInput').on('change', function() {
                 if (this.files && this.files[0]) {
                     $('#avatarPreview').attr('src', URL.createObjectURL(this.files[0]));
+                }
+            });
+
+            /* Signature preview before upload */
+            $('#signatureInput').on('change', function() {
+                if (this.files && this.files[0]) {
+                    $('#signaturePreview').attr('src', URL.createObjectURL(this.files[0])).removeClass('d-none');
+                    $('#signaturePlaceholder').addClass('d-none');
                 }
             });
 

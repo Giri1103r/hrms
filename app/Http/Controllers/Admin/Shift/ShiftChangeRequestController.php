@@ -76,7 +76,7 @@ class ShiftChangeRequestController extends Controller
 
     public function add()
     {
-        $isManager = ShiftChangeRequest::isManager();
+        $isManager = ShiftChangeRequest::canActForOthers();
         $employee = null;
 
         if (!$isManager) {
@@ -98,7 +98,7 @@ class ShiftChangeRequestController extends Controller
 
     public function store(Request $request)
     {
-        $isManager = ShiftChangeRequest::isManager();
+        $isManager = ShiftChangeRequest::canActForOthers();
 
         // A normal employee can only raise a request for themselves.
         if ($isManager) {
@@ -135,7 +135,7 @@ class ShiftChangeRequestController extends Controller
             if (ShiftChangeRequest::hasPendingFor($employee->id)) {
                 $v->errors()->add('employee_id', 'A shift change request is already pending for this employee');
             }
-            if (!ShiftChangeRequest::isManager() && !ShiftChangeRequest::reportingManagerUserId($employee)) {
+            if (!ShiftChangeRequest::canActForOthers() && !ShiftChangeRequest::reportingManagerUserId($employee)) {
                 $v->errors()->add('employee_id', 'No reporting manager with a login is set for this employee, so the request cannot be routed for approval');
             }
         });

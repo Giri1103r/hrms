@@ -35,6 +35,9 @@
                                                     <span class="input-group-text"><i class="fa-regular fa-calendar"></i></span>
                                                 </div>
                                                 @error('attendance_date') <span class="invalid-feedback d-block">{{ $message }}</span> @enderror
+                                                @if ($minDate)
+                                                    <small class="text-muted">Attendance can only be marked for the current month.</small>
+                                                @endif
                                             </div>
                                         </div>
                                         <div class="col-md-4 mb-3">
@@ -121,6 +124,7 @@
                 altInput: true,
                 altFormat: 'd-m-Y',
                 maxDate: 'today',
+                minDate: @json($minDate ?: null),
                 allowInput: true,
             });
 

@@ -118,10 +118,10 @@ class LeaveRequest extends Model
      |  Who is who
      * ------------------------------------------------------------------ */
 
-    /** Managers and Admins may apply on behalf of the employees they handle. */
+    /** Only HR and Admin may apply on behalf of another employee. */
     public static function canApplyForOthers(): bool
     {
-        return ShiftChangeRequest::isManager();
+        return ShiftChangeRequest::canActForOthers();
     }
 
     public static function employeeForUser()
@@ -225,8 +225,9 @@ class LeaveRequest extends Model
             if ($to->lte($from)) {
                 return ['errors' => ['to_date' => 'To date must be after the From date']];
             }
-            if ($to->year !== $from->year) {
-                return ['errors' => ['to_date' => 'Leave balance resets every year, so apply leave across 31 December as two requests']];
+            if (\App\Models\OrganizationSetting::financialYearStartYear($to) !== \App\Models\OrganizationSetting::financialYearStartYear($from)) {
+                $fyEnd = \App\Models\OrganizationSetting::financialYearBounds($from)['end']->format('d M');
+                return ['errors' => ['to_date' => "Leave balance resets every financial year, so apply leave across {$fyEnd} as two requests"]];
             }
             $days = LeaveBalance::workingDays($from, $to);
             if ($days === 0) {
@@ -436,7 +437,7 @@ class LeaveRequest extends Model
             'half_day_session' => $data['duration_type'] === self::HALF_DAY ? $data['half_day_session'] : null,
             'from_date' => $data['from']->toDateString(),
             'to_date' => $data['to']->toDateString(),
-            'leave_year' => (int) $data['from']->year,
+            'leave_year' => \App\Models\OrganizationSetting::financialYearStartYear($data['from']),
             'total_days' => $data['total_days'],
             'paid_days' => $data['paid_days'],
             'lop_days' => $data['lop_days'],

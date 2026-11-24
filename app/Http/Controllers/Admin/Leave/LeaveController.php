@@ -15,6 +15,7 @@ use Yajra\DataTables\Facades\DataTables;
 use App\Models\Leave\LeaveBalance;
 use App\Models\Leave\LeaveRequest;
 use App\Models\Leave\LeaveRequestLog;
+use App\Models\OrganizationSetting;
 
 /**
  * Leave Management → Apply Leave: list with balance, apply, edit, view,
@@ -75,7 +76,7 @@ class LeaveController extends Controller
             'hasEmployee' => (bool) $me,
             'leaveTypeList' => $this->leaveTypes(),
             'statusList' => LeaveRequest::STATUS_LABELS,
-            'yearList' => range((int) date('Y') + 1, (int) date('Y') - 2),
+            'yearList' => range(OrganizationSetting::financialYearStartYear() + 1, OrganizationSetting::financialYearStartYear() - 2),
         ]);
     }
 
@@ -300,7 +301,7 @@ class LeaveController extends Controller
 
         if ($resolved['errors']) {
             $out['error'] = trim(implode(' ', $resolved['errors'])) ?: null;
-            $out['balance'] = $this->balancePayload(LeaveBalance::for($employee, $leaveType, (int) date('Y'), null, $exceptId));
+            $out['balance'] = $this->balancePayload(LeaveBalance::for($employee, $leaveType, OrganizationSetting::financialYearStartYear(), null, $exceptId));
             return response()->json(['status' => 'success', 'data' => $out]);
         }
 
@@ -370,9 +371,10 @@ class LeaveController extends Controller
                 return;
             }
 
-            $year = (int) $dates['from']->year;
-            if ($year < (int) date('Y') || $year > (int) date('Y') + 1) {
-                $v->errors()->add('from_date', 'Leave can only be applied for this year or next year');
+            $year = OrganizationSetting::financialYearStartYear($dates['from']);
+            $currentFyYear = OrganizationSetting::financialYearStartYear();
+            if ($year < $currentFyYear || $year > $currentFyYear + 1) {
+                $v->errors()->add('from_date', 'Leave can only be applied for this financial year or next');
                 return;
             }
             if ($employee->joining_date && $dates['from']->lt(Carbon::parse($employee->joining_date))) {

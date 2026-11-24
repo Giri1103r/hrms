@@ -335,6 +335,19 @@ class User extends Authenticatable
         return $this->whereRaw('FIND_IN_SET(?, role)', [5])->pluck('id')->toArray();
     }
 
+    /** Emails of every active HR user, for CC'ing HR on approve/reject notifications. */
+    public static function hrEmails(): array
+    {
+        return static::whereRaw('FIND_IN_SET(?, role)', [ROLE_HR])
+            ->where('trash', 'NO')
+            ->whereNotNull('email')
+            ->pluck('email')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
     public function getrequestId($empId)
     {
         return User::where('id', $empId)->pluck('id')->toArray();

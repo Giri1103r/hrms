@@ -5,7 +5,10 @@ namespace App\Models\Shift;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 
+use App\Mail\Requests\RequestDecisionMail;
+use App\Models\User;
 use App\Scopes\TrashScope;
 
 /**
@@ -16,7 +19,9 @@ use App\Scopes\TrashScope;
  *    manager (masters_employee.reporting_manager) and that manager is notified.
  *  - The reporting manager approves or rejects; the creator is notified.
  *    Approve → the employee's shift is changed. Reject → nothing changes.
- *  - A Manager (or Admin) raising a request is approved directly, no approval step.
+ *  - HR (or Admin) raising a request on someone else's behalf is approved
+ *    directly, no approval step. A Manager applies for themselves like
+ *    anyone else; their own request goes to their own reporting manager.
  *  - Every action is written to shift_change_request_log.
  */
 class ShiftChangeRequest extends Model
@@ -84,10 +89,14 @@ class ShiftChangeRequest extends Model
      |  Who is who
      * ------------------------------------------------------------------ */
 
-    /** Managers (and Admins) change shifts directly, without approval. */
-    public static function isManager(): bool
+    /**
+     * HR and Admin may act on behalf of any employee (select someone else and
+     * have it approved directly, no approval step). No other role gets this —
+     * a Manager applies for themselves like anyone else.
+     */
+    public static function canActForOthers(): bool
     {
-        return CheckUserRole(ROLE_MANAGER) || isAdmin();
+        return CheckUserRole(ROLE_HR) || isAdmin();
     }
 
     /** The masters_employee row linked to a login. */
@@ -175,8 +184,8 @@ class ShiftChangeRequest extends Model
     }
 
     /**
-     * Employees the logged-in manager may raise a request for:
-     * Admin → everyone, Manager → their direct reports and themselves.
+     * Employees the logged-in user may raise a request for:
+     * Admin or HR → everyone, anyone else → themselves only.
      */
     public static function selectableEmployees()
     {
@@ -186,12 +195,9 @@ class ShiftChangeRequest extends Model
             ->where('status', 1)
             ->orderBy('emp_name');
 
-        if (!isAdmin()) {
+        if (!static::canActForOthers()) {
             $me = static::employeeForUser();
-            $query->where(function ($q) use ($me) {
-                $q->where('reporting_manager', $me->emp_id ?? '__none__')
-                    ->orWhere('id', $me->id ?? 0);
-            });
+            $query->where('id', $me->id ?? 0);
         }
 
         return $query->get();
@@ -199,10 +205,7 @@ class ShiftChangeRequest extends Model
 
     public static function canRaiseFor($employeeId): bool
     {
-        if (isAdmin()) {
-            return true;
-        }
-        if (static::isManager()) {
+        if (static::canActForOthers()) {
             return static::selectableEmployees()->contains('id', (int) $employeeId);
         }
         $me = static::employeeForUser();
@@ -224,6 +227,17 @@ class ShiftChangeRequest extends Model
             ->where('request_status', self::PENDING)
             ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))
             ->exists();
+    }
+
+    /** Every pending shift change request, for the daily reminder command (no logged-in approver to scope to). */
+    public static function pendingAll()
+    {
+        return static::query()
+            ->leftJoin('masters_employee as e', 'e.id', '=', 'shift_change_request.employee_id')
+            ->select('shift_change_request.*', 'e.emp_name')
+            ->where('shift_change_request.request_status', self::PENDING)
+            ->orderBy('shift_change_request.created_at')
+            ->get();
     }
 
     /* ------------------------------------------------------------------
@@ -332,12 +346,13 @@ class ShiftChangeRequest extends Model
      * ------------------------------------------------------------------ */
 
     /**
-     * Raise a request. Managers get it approved and applied at once.
+     * Raise a request. HR/Admin raising it for someone else get it approved
+     * and applied at once.
      */
     public static function raise($employee, int $requestedShiftId, ?string $reason): self
     {
         return DB::transaction(function () use ($employee, $requestedShiftId, $reason) {
-            $direct = static::isManager();
+            $direct = static::canActForOthers();
 
             $request = static::create([
                 'employee_id' => $employee->id,
@@ -353,7 +368,7 @@ class ShiftChangeRequest extends Model
             ShiftChangeRequestLog::record($request->id, 'created', $employee->shift, $requestedShiftId, $reason);
 
             if ($direct) {
-                $request->applyDecision(self::APPROVED, 'Direct approval by manager', 'direct_approved');
+                $request->applyDecision(self::APPROVED, 'Direct approval by HR/Admin', 'direct_approved');
                 // Let the employee know their shift was changed for them.
                 $employeeUser = static::userIdForEmployee($employee);
                 if ($employeeUser && $employeeUser !== (int) Auth::id()) {
@@ -403,11 +418,41 @@ class ShiftChangeRequest extends Model
             $this->notify($this->created_by, 'Shift Change Request ' . ucfirst($word), $message);
 
             // If someone raised it on the employee's behalf, tell the employee too.
-            $employeeUser = static::userIdForEmployee(DB::table('masters_employee')->where('id', $this->employee_id)->first());
-            if ($employeeUser && $employeeUser !== (int) $this->created_by && $employeeUser !== (int) Auth::id()) {
-                $this->notify($employeeUser, 'Shift Change Request ' . ucfirst($word), $message);
+            $employeeUserId = static::userIdForEmployee(DB::table('masters_employee')->where('id', $this->employee_id)->first());
+            if ($employeeUserId && $employeeUserId !== (int) $this->created_by && $employeeUserId !== (int) Auth::id()) {
+                $this->notify($employeeUserId, 'Shift Change Request ' . ucfirst($word), $message);
             }
+
+            $this->sendDecisionMail($decision, $remarks, $employeeUserId);
         });
+    }
+
+    /** Email the employee(s) and HR that this shift change request was approved/rejected. */
+    private function sendDecisionMail(int $decision, ?string $remarks, ?int $employeeUserId): void
+    {
+        $recipientIds = array_unique(array_filter([(int) $this->created_by, $employeeUserId]));
+        $emails = User::whereIn('id', $recipientIds)->whereNotNull('email')->pluck('email', 'id');
+        if ($emails->isEmpty()) {
+            return;
+        }
+        $recipientName = User::find($this->created_by)?->name ?? 'Employee';
+
+        $details = [
+            'recipient_name' => $recipientName,
+            'module' => 'Shift Change',
+            'request_no' => $this->request_no,
+            'employee_name' => getEmployeename($this->employee_id),
+            'decision' => $decision === self::APPROVED ? 'Approved' : 'Rejected',
+            'acted_by' => Auth::user()->name,
+            'remarks' => $remarks,
+            'rows' => [
+                ['label' => 'Current Shift', 'value' => static::shiftName($this->current_shift_id)],
+                ['label' => 'Requested Shift', 'value' => static::shiftName($this->requested_shift_id)],
+            ],
+            'view_url' => admin_url('shift-management/shift-change-request/view/' . encryptId($this->id)),
+        ];
+
+        Mail::to($emails->values()->all())->cc(User::hrEmails())->queue(new RequestDecisionMail($details));
     }
 
     /**
