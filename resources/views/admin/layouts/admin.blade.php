@@ -215,15 +215,6 @@
             background-color: #fff
         }
 
-        body.sidebar-mini .logo-lg {
-            display: none;
-        }
-
-        body.sidebar-mini .logo-sm {
-            display: block;
-            text-align: center;
-        }
-
         body[data-leftbar-color=dark] .left-side-menu {
             background-color: var(--ct-bg-leftbar);
             color: var(--ct-leftbar-color);
@@ -270,42 +261,6 @@
             margin-top: 2px;
         }
 
-
-        /* ================= Sidebar Collapse Feature ================= */
-
-        body.sidebar-mini .left-side-menu {
-            width: 70px !important;
-            padding: 20px 5px;
-        }
-
-        body.sidebar-mini .logo-box {
-            width: 70px !important;
-        }
-
-        body.sidebar-mini #sidebar-menu ul li a span {
-            display: none;
-        }
-
-        body.sidebar-mini #sidebar-menu ul li a {
-            text-align: center;
-        }
-
-        body.sidebar-mini #sidebar-menu ul li a i {
-            margin-right: 0;
-            font-size: 18px;
-        }
-
-        body.sidebar-mini .content-page {
-            margin-left: 70px !important;
-        }
-
-        body.sidebar-mini .menu-arrow {
-            display: none;
-        }
-
-        body.sidebar-mini .nav-second-level {
-            display: none !important;
-        }
 
         .fa-solid.fa-eye {
             color: #0867a6;
@@ -806,10 +761,6 @@
 
         $(document).on('click', '.input-group-text', function() {
             $(this).closest('.input-group').find('.clockpicker').trigger('focus');
-        });
-
-        $('.button-menu-mobile').on('click', function() {
-            $('body').toggleClass('sidebar-mini');
         });
 
         $(function() {
