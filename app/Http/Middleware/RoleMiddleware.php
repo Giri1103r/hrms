@@ -26,36 +26,19 @@ class RoleMiddleware
         if (Auth::check()) {
             $menuDetails = LeftMenu::where('namekey', $module)->first();
             if ($menuDetails) {
-                $menuId = $menuDetails->id;
                 $roleIds = string_to_array(Auth::user()->role);
                 $userRoles = UserRole::whereIn('id', $roleIds)->pluck('id')->toArray();
-                $permissionList = UserPermission::where('menu_id', $menuId)
+
+                // Same flat add/edit/view/delete/export columns CheckUserPermission()
+                // uses everywhere else — the role_permissions JSON column this used
+                // to read is never populated, so it always failed here.
+                $hasPermission = UserPermission::where('menu_id', $menuDetails->id)
                     ->whereIn('role_id', $userRoles)
-                    ->get();
-                if ($permissionList->isNotEmpty()) {
-                    $rolePermissions = [];
-                    foreach ($permissionList as $permissionItem) {
-                        $decodedPermissions = [];
+                    ->where($permission, 1)
+                    ->exists();
 
-                        if (is_string($permissionItem->role_permissions)) {
-                            $decodedPermissions = json_decode($permissionItem->role_permissions, true);
-                            if (json_last_error() !== JSON_ERROR_NONE) {
-                                return response()->json(['error' => 'Invalid permissions format'], 500);
-                            }
-                        } elseif (is_array($permissionItem->role_permissions)) {
-                            $decodedPermissions = $permissionItem->role_permissions;
-                        }
-
-                        foreach ($decodedPermissions as $key => $value) {
-                            if (!isset($rolePermissions[$key]) || $value == 1) {
-                                $rolePermissions[$key] = $value;
-                            }
-                        }
-                    }
-
-                    if (!empty($rolePermissions[$permission]) && $rolePermissions[$permission] == 1) {
-                        return $next($request);
-                    }
+                if ($hasPermission) {
+                    return $next($request);
                 }
             }
         }

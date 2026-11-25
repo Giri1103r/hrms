@@ -64,6 +64,7 @@ class AppServiceProvider extends ServiceProvider
         defined('ROLE_SUPERADMIN') or define('ROLE_SUPERADMIN', ROLE_ADMIN);
         defined('ROLE_USER') or define('ROLE_USER', 2);
         defined('ROLE_MANAGER') or define('ROLE_MANAGER', 3);
+        defined('ROLE_HR') or define('ROLE_HR', 4);
 
       
       

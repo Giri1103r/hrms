@@ -317,10 +317,17 @@
 
 <!-- body start -->
 
-<body class="loading" data-layout-color="{{ $uiPrefs['theme'] === 'dark' ? 'dark' : 'light' }}" data-layout-mode="default" data-layout-size="fluid"
+<body data-layout-color="{{ $uiPrefs['theme'] === 'dark' ? 'dark' : 'light' }}" data-layout-mode="default" data-layout-size="fluid"
     data-topbar-color="{{ $uiPrefs['theme'] === 'dark' ? 'dark' : 'light' }}" data-leftbar-position="fixed" data-leftbar-color="dark" data-leftbar-size='default'
     data-sidebar-user='true'>
     <script nonce="projectcab">window.applyAppTheme && window.applyAppTheme();</script>
+
+    <!-- Page loader: shown while the page loads, faded out by app.js (window load -> #preloader fadeOut). -->
+    <div id="preloader">
+        <div id="status" style="width:100px;height:100px;margin:-50px 0 0 -50px;">
+            <img src="{{ url('public/uploads/page-loader.gif') }}" alt="Loading..." style="width:100%;height:100%;">
+        </div>
+    </div>
 
     <!-- Begin page -->
     <div id="wrapper">
