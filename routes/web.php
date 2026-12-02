@@ -13,14 +13,28 @@ use App\Http\Controllers\Admin\Master\WorkController;
 
 
 use App\Http\Controllers\Admin\Master\CompanyController;
+use App\Http\Controllers\Admin\Master\DesignationController;
 
-use App\Http\Controllers\Admin\Master\EmployeeController;
+use App\Http\Controllers\Admin\Employee\EmployeeController;
 use App\Http\Controllers\Admin\Master\LocationController;
 use App\Http\Controllers\Admin\Master\WorkerLogController;
 use App\Http\Controllers\Admin\Master\DepartmentController;
 use App\Http\Controllers\Admin\Master\EmployeeLogController;
 
-
+use App\Http\Controllers\Admin\Master\ShiftController;
+use App\Http\Controllers\Admin\Master\BloodGroupController;
+use App\Http\Controllers\Admin\Employee\Master\DocumentController;
+use App\Http\Controllers\Admin\Employee\Master\EmployeeTypeController;
+use App\Http\Controllers\Admin\Employee\Master\EmployeeStatusController;
+use App\Http\Controllers\Admin\Holiday\HolidayController;
+use App\Http\Controllers\Admin\Shift\ShiftChangeRequestController;
+use App\Http\Controllers\Admin\Attendance\PermissionController;
+use App\Http\Controllers\Admin\Attendance\CompoffController;
+use App\Http\Controllers\Admin\Attendance\AttendanceController;
+use App\Http\Controllers\Admin\Attendance\AttendanceApprovalController;
+use App\Http\Controllers\Admin\Leave\Master\LeaveTypeController;
+use App\Http\Controllers\Admin\Leave\Master\LeaveStatusController;
+use App\Http\Controllers\Admin\Leave\LeaveController;
 
 
 
@@ -29,8 +43,9 @@ use App\Http\Controllers\Admin\Master\EmployeeLogController;
 
 use App\Http\Controllers\{SettingsController, LocalizationController, TestController};
 
-use App\Http\Controllers\Admin\{LoginController, NotificationController, AdminController, BlockedController};
-use App\Http\Controllers\Master\{UserLogController, UserPermissionController, UploadLogController, UserController, UserRoleController};
+use App\Http\Controllers\Admin\{LoginController, AdminController, BlockedController};
+use App\Http\Controllers\Admin\Master\{UserLogController, UserController};
+use App\Http\Controllers\Admin\Administration\{UserPermissionController, UserRoleController, UploadLogController, NotificationController};
 use App\Http\Controllers\PWAController;
 
 
@@ -58,6 +73,9 @@ Route::get('/seed/{className}', function ($className) {
 Route::get('queuehigh', [CronController::class, 'queueHigh']);
 Route::get('queuedefault', [CronController::class, 'queueDefault']);
 Route::get('queueemail', [CronController::class, 'queueEmail']);
+
+Route::get('cron/attendance/remind-unmarked', [CronController::class, 'attendanceUnmarkedReminder']);
+Route::get('cron/requests/remind-pending-approval', [CronController::class, 'pendingApprovalReminder']);
 
 
 Route::get('cron/master/work/all-details-temp', [CronController::class, 'workMasterAllDetailsTemp']);
@@ -110,12 +128,41 @@ Route::middleware(['securityheader'])->group(function () {
 
             Route::get('dashboard', [AdminController::class, 'index'])->middleware('role:dashboard,view');
             Route::get('home', [AdminController::class, 'index'])->name('home');
-            Route::get('profile', [AdminController::class, 'profileView']);
+            // The old profile page is replaced by Settings > Profile.
+            Route::get('profile', fn () => redirect(admin_url('administration/settings/list')));
             Route::post('profile/image/update', [AdminController::class, 'profileUpdate']);
             Route::post('profile/signature-upload/update', [AdminController::class, 'signatureUpload']);
 
             Route::post('profile/update', [AdminController::class, 'Update']);
             Route::post('profile/password/update', [AdminController::class, 'changeProfilePassword']);
+
+            /* The signed-in user's own Settings page (Administration > Settings) */
+            Route::controller(\App\Http\Controllers\Admin\SettingsPageController::class)
+                ->prefix('administration/settings')
+                ->group(function () {
+                    Route::get('list', 'index');
+                    Route::post('profile', 'updateProfile');
+                    Route::post('avatar', 'updateAvatar');
+                    Route::post('signature', 'updateSignature');
+                    Route::post('appearance', 'updateAppearance');
+                    Route::post('password', 'updatePassword');
+                    Route::post('sessions/others/logout', 'logoutOtherSessions');
+                    Route::post('sessions/logout', 'logoutSession');
+                    Route::get('data/download', 'downloadData');
+                    Route::post('preferences', 'updatePreferences');
+                });
+
+            // Old Settings address, kept so bookmarks keep working.
+            Route::get('settings', fn () => redirect(admin_url('administration/settings/list')
+                . (request()->getQueryString() ? '?' . request()->getQueryString() : '')));
+
+            /* Administration > Organization Settings (Admin/HR only, enforced in the controller) */
+            Route::controller(\App\Http\Controllers\Admin\OrganizationSettingsController::class)
+                ->prefix('administration/organization-settings')
+                ->group(function () {
+                    Route::get('/', 'edit');
+                    Route::post('/', 'update');
+                });
 
 
             Route::group(['prefix' => 'dashboard/'], function () {
@@ -268,6 +315,14 @@ Route::middleware(['securityheader'])->group(function () {
             Route::get('notification/read/{id}', [NotificationController::class, 'notificationRead']);
             Route::get('notification/readall', [NotificationController::class, 'notificationAllRead']);
             Route::get('notification/view/{id}', [NotificationController::class, 'notificationView']);
+
+            /**
+             * Dependent dropdowns
+             */
+            Route::get('location/ajax-list/{companyId}/{id}', [LocationController::class, 'list']);
+            Route::get('location/all-ajax-list', [LocationController::class, 'alllist']);
+            Route::get('unit/ajax-list/{locationId}/{id}', [UnitController::class, 'list']);
+            Route::get('department/ajax-list/{unit_id}/{id}', [DepartmentController::class, 'list']);
 
             /**
              *  master
@@ -445,16 +500,461 @@ Route::middleware(['securityheader'])->group(function () {
 
                         Route::get('sampledownload', 'DownloadSample');
                     });
-            });
+
+                     Route::controller(DesignationController::class)
+                    ->prefix('designation')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
+
+                        Route::get('import', 'import');
+                        Route::post('import/submit', 'importSubmit');
+
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                        Route::get('sampledownload', 'DownloadSample');
+                    });
+
+                     Route::controller(BloodGroupController::class)
+                    ->prefix('blood-group')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
 
 
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                    });
+
+                     Route::controller(ShiftController::class)
+                    ->prefix('shift')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
 
 
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                    });
+                });
 
 
             /**
-             * Topic master
+             *  employee management
              */
+            Route::group(['prefix' => 'employee-management/'], function () {
+
+                Route::group(['prefix' => 'master/'], function () {
+
+                    Route::controller(EmployeeStatusController::class)
+                        ->prefix('employee-status')
+                        ->group(function () {
+
+                            Route::get('list', 'index');
+                            Route::post('list', 'index');
+
+                            Route::get('add', 'add');
+                            Route::post('add/submit', 'store');
+
+                            Route::get('edit/{id}', 'edit');
+                            Route::post('edit/submit', 'update');
+
+                            Route::get('view/{id}', 'view');
+
+                            Route::post('delete', 'delete');
+
+                            Route::get('export/excel', 'exportExcel');
+                            Route::get('export/pdf', 'exportPdf');
+
+                            Route::post('status', 'statusChange');
+                            Route::post('unique', 'Uniquecheck');
+                        });
+
+                    Route::controller(EmployeeTypeController::class)
+                        ->prefix('employee-type')
+                        ->group(function () {
+
+                            Route::get('list', 'index');
+                            Route::post('list', 'index');
+
+                            Route::get('add', 'add');
+                            Route::post('add/submit', 'store');
+
+                            Route::get('edit/{id}', 'edit');
+                            Route::post('edit/submit', 'update');
+
+                            Route::get('view/{id}', 'view');
+
+                            Route::post('delete', 'delete');
+
+                            Route::get('export/excel', 'exportExcel');
+                            Route::get('export/pdf', 'exportPdf');
+
+                            Route::post('status', 'statusChange');
+                            Route::post('unique', 'Uniquecheck');
+                        });
+
+                    Route::controller(DocumentController::class)
+                        ->prefix('document-type')
+                        ->group(function () {
+
+                            Route::get('list', 'index');
+                            Route::post('list', 'index');
+
+                            Route::get('add', 'add');
+                            Route::post('add/submit', 'store');
+
+                            Route::get('edit/{id}', 'edit');
+                            Route::post('edit/submit', 'update');
+
+                            Route::get('view/{id}', 'view');
+
+                            Route::post('delete', 'delete');
+
+                            Route::get('export/excel', 'exportExcel');
+                            Route::get('export/pdf', 'exportPdf');
+
+                            Route::post('status', 'statusChange');
+                            Route::post('unique', 'Uniquecheck');
+                        });
+                });
+
+                Route::controller(EmployeeController::class)
+                    ->prefix('employee')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
+
+                        Route::get('import', 'import');
+                        Route::post('import/submit', 'importSubmit');
+
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                        Route::get('sampledownload', 'DownloadSample');
+
+                        Route::post('company-ajax', 'companyajax');
+                        Route::get('department-list/{location_id}/{id}', 'list');
+
+                        Route::get('passwordchange/{id}', 'PasswordUpdate');
+                        Route::post('passwordchange/submit', 'PasswordUpdateSubmit');
+                         });
+            });
+
+            /**
+             *  holiday management
+             */
+            Route::group(['prefix' => 'holiday-management/'], function () {
+
+                Route::controller(HolidayController::class)
+                    ->prefix('holiday')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('import', 'import');
+                        Route::post('import/submit', 'importSubmit');
+                        Route::get('sampledownload', 'DownloadSample');
+                    });
+            });
+
+            /**
+             *  leave management
+             */
+            Route::group(['prefix' => 'leave-management/'], function () {
+
+                Route::group(['prefix' => 'master/'], function () {
+
+                    Route::controller(LeaveTypeController::class)
+                        ->prefix('leave-type')
+                        ->group(function () {
+
+                            Route::get('list', 'index');
+                            Route::post('list', 'index');
+
+                            Route::get('add', 'add');
+                            Route::post('add/submit', 'store');
+
+                            Route::get('edit/{id}', 'edit');
+                            Route::post('edit/submit', 'update');
+
+                            Route::get('view/{id}', 'view');
+
+                            Route::post('delete', 'delete');
+
+                            Route::get('export/excel', 'exportExcel');
+                            Route::get('export/pdf', 'exportPdf');
+
+                            Route::post('status', 'statusChange');
+                            Route::post('unique', 'Uniquecheck');
+                        });
+
+                    Route::controller(LeaveStatusController::class)
+                        ->prefix('leave-status')
+                        ->group(function () {
+
+                            Route::get('list', 'index');
+                            Route::post('list', 'index');
+
+                            Route::get('add', 'add');
+                            Route::post('add/submit', 'store');
+
+                            Route::get('edit/{id}', 'edit');
+                            Route::post('edit/submit', 'update');
+
+                            Route::get('view/{id}', 'view');
+
+                            Route::post('delete', 'delete');
+
+                            Route::get('export/excel', 'exportExcel');
+                            Route::get('export/pdf', 'exportPdf');
+
+                            Route::post('status', 'statusChange');
+                            Route::post('unique', 'Uniquecheck');
+                        });
+                });
+
+                Route::controller(LeaveController::class)
+                    ->prefix('leave')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::get('approval/{id}', 'approval');
+                        Route::post('approval/submit', 'approvalSubmit');
+
+                        Route::post('calculate', 'calculate');
+                    });
+            });
+
+            /**
+             *  shift management
+             */
+            Route::group(['prefix' => 'shift-management/'], function () {
+
+                Route::controller(ShiftChangeRequestController::class)
+                    ->prefix('shift-change-request')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::get('approval/{id}', 'approval');
+                        Route::post('approval/submit', 'approvalSubmit');
+
+                        Route::post('employee-details', 'employeeDetails');
+                    });
+            });
+
+            /**
+             *  attendance management
+             */
+            Route::group(['prefix' => 'attendance-management/'], function () {
+
+                Route::controller(PermissionController::class)
+                    ->prefix('permission')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::get('approval/{id}', 'approval');
+                        Route::post('approval/submit', 'approvalSubmit');
+
+                        Route::post('employee-details', 'employeeDetails');
+                    });
+
+                Route::controller(CompoffController::class)
+                    ->prefix('compo-off')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::get('approval/{id}', 'approval');
+                        Route::post('approval/submit', 'approvalSubmit');
+
+                        Route::post('employee-details', 'employeeDetails');
+                    });
+
+                Route::controller(AttendanceController::class)
+                    ->prefix('daily-attendance')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::get('missed', 'missed');
+                        Route::post('missed/submit', 'missedSubmit');
+                    });
+
+                Route::controller(AttendanceApprovalController::class)
+                    ->prefix('attendance-approval')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('bulk-decide', 'bulkDecide');
+                    });
+            });
+
+                Route::group(['prefix' => 'administration/'], function () {
+                     Route::controller(UserPermissionController::class)
+                    ->prefix('permission')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
+
+                        Route::get('import', 'import');
+                        Route::post('import/submit', 'importSubmit');
+
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                        Route::get('sampledownload', 'DownloadSample');
+                    });
+
+
+                     Route::controller(UserRoleController::class)
+                    ->prefix('role')
+                    ->group(function () {
+
+                        Route::get('list', 'index');
+                        Route::post('list', 'index');
+
+                        Route::get('add', 'add');
+                        Route::post('add/submit', 'store');
+
+                        Route::get('edit/{id}', 'edit');
+                        Route::post('edit/submit', 'update');
+
+                        Route::get('view/{id}', 'view');
+
+                        Route::post('delete', 'delete');
+
+                        Route::get('export/excel', 'exportExcel');
+                        Route::get('export/pdf', 'exportPdf');
+
+                        Route::get('import', 'import');
+                        Route::post('import/submit', 'importSubmit');
+
+                        Route::post('status', 'statusChange');
+                        Route::post('unique', 'Uniquecheck');
+
+                        Route::get('sampledownload', 'DownloadSample');
+                    });
+                });
 
 
 
@@ -484,7 +984,14 @@ Route::middleware(['securityheader'])->group(function () {
 
 
 
-            // OHC Management
+
+
+
+
+
+
+
+          
 
 
 
@@ -504,6 +1011,8 @@ Route::middleware(['securityheader'])->group(function () {
 
 
 
-        });
+        
+                });
+        
     });
 });

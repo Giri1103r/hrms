@@ -31,6 +31,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware) {
+        // Behind Vercel's (or any) HTTPS proxy: trust its X-Forwarded-* headers so
+        // generated URLs, redirects and secure cookies use https.
+        $middleware->trustProxies(at: '*');
+
         $middleware->alias([
             'role' => RoleMiddleware::class,
         ]);

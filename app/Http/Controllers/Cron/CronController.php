@@ -18,7 +18,7 @@ use App\Models\Master\Worktemp;
 use App\Models\Master\EmployeeTemp;
 use App\Models\User;
 use App\Models\Master\Work;
-use App\Models\Master\Employee;
+use App\Models\Employee\Employee;
 use App\Models\Master\Company;
 use Exception;
 use Illuminate\Support\Facades\Auth;
@@ -552,12 +552,6 @@ class CronController extends Controller
 
                 $employee = $this->employee->store($emp_temp);
                 $users = $this->user->store($employee);
-                // $allowedEmails = [
-                //     'keshav.kashyap@karam.in',
-                //     'vinay.kumar@karam.in',
-                //     'prashant.singh2@karam.in'
-                // ];
-
                 foreach ($users as $user) {
 
                     // if (!empty($user['created_at']) && !empty($user) && isset($user['email'])) {
@@ -1035,5 +1029,21 @@ class CronController extends Controller
             Session::invalidate();
             return response()->json(['message' => 'No jobs in the Medicine Issuance Import queue to process', 'exit_code' => 0]);
         }
+    }
+
+    /** Daily reminder to employees who did not mark attendance for the previous working day. Self-guards against duplicate sends if pinged more than once a day. */
+    public function attendanceUnmarkedReminder()
+    {
+        $exitCode = Artisan::call('attendance:remind-unmarked');
+        Session::invalidate();
+        return response()->json(['message' => trim(Artisan::output()), 'exit_code' => $exitCode]);
+    }
+
+    /** Daily digest to managers and requesters about Attendance / Shift Change requests still pending approval. Self-guards against duplicate sends if pinged more than once a day. */
+    public function pendingApprovalReminder()
+    {
+        $exitCode = Artisan::call('requests:remind-pending-approval');
+        Session::invalidate();
+        return response()->json(['message' => trim(Artisan::output()), 'exit_code' => $exitCode]);
     }
 }

@@ -7,14 +7,22 @@ use App\Models\Master\Unit;
 use App\Models\Master\Work;
 use Illuminate\Support\Str;
 use App\Models\Master\Topic;
-use App\Models\Notification;
+use App\Models\Administration\Notification;
 use App\Models\Master\Company;
 use App\Models\IMS\Master\Hira;
-use App\Models\Master\Employee;
+use App\Models\Employee\Employee;
 use App\Models\Master\Location;
 
-use App\Models\Master\UserRole;
+use App\Models\Administration\UserRole;
 use App\Models\Master\Department;
+use App\Models\Master\Designation;
+use App\Models\Master\Shift;
+use App\Models\Master\Bloodgroup;
+use App\Models\Employee\Master\Document;
+use App\Models\Employee\Master\EmployeeType;
+use App\Models\Employee\Master\EmployeeStatus;
+use App\Models\Leave\Master\LeaveType;
+use App\Models\Leave\Master\LeaveStatus;
 use App\Models\Master\PpeRequest;
 use Illuminate\Support\Facades\DB;
 use App\Models\Master\PpeExemption;
@@ -61,6 +69,17 @@ use App\Models\OhcManagement\Master\CertifiedFirstAider;
  * Menu bar start
  */
 
+if (!function_exists('menu_label')) {
+
+    /** The current locale's translated label for a menu id, or the raw name when none exists. */
+    function menu_label($id, $fallbackName)
+    {
+        $key = 'leftmenu.menu_' . $id;
+
+        return \Illuminate\Support\Facades\Lang::has($key) ? __($key) : $fallbackName;
+    }
+}
+
 if (!function_exists('get_admin_menu')) {
 
     function get_admin_menu($menu)
@@ -72,7 +91,6 @@ if (!function_exists('get_admin_menu')) {
         foreach ($menu as $key => $value) {
 
             $id = $value->id;
-            $link_name  =  __('leftmenu.menu_' . $id);
 
             $menu_array[$value->parent_id][$i]['id'] = $value->id;
             $menu_array[$value->parent_id][$i]['name'] =  $value->name;
@@ -88,18 +106,18 @@ if (!function_exists('get_admin_menu')) {
 
 
         $html .= '<ul id="side-menu">';
+        $html .= '<li class="menu-title">' . __('common.main_menu') . '</li>';
 
         if (count($menu_array) > 0) {
             foreach ($menu_array[0] as $key => $value) {
 
                 $target = "_self";
                 $href = "#";
+                $link_name = menu_label($value['id'], $value['name']);
 
                 if ($value['is_parent'] != 0) {
 
                     $href = "javascript:void(0)";
-                    $link_name = $value['name'];
-
 
                     $link_icon = $value['icon'];
 
@@ -121,7 +139,6 @@ if (!function_exists('get_admin_menu')) {
                 } else {
 
                     $href = admin_url($value['link']);
-                    $link_name = $value['name'];
                     $link_icon = $value['icon'];
 
                     $html .= '<li><a href="' . $href . '"><i class="' . $link_icon . '"></i><span> ' . $link_name . ' </span></a></li>';
@@ -149,13 +166,15 @@ if (!function_exists('get_admin_menuchild')) {
             $target = "_self";
             $href = "#";
 
+            $link_name = menu_label($value['id'], $value['name']);
+
             if ($value['is_parent'] == '1' && isset($menu_array[$value['id']])) {
 
                 $string .= ' <li>';
 
                 $parenetlinkid = "link_" . encryptId($value['id']);
 
-                $string .= '<a href="#' . $parenetlinkid . '" data-bs-toggle="collapse">' . $value["name"] . '<span class="menu-arrow"></span></a>';
+                $string .= '<a href="#' . $parenetlinkid . '" data-bs-toggle="collapse">' . $link_name . '<span class="menu-arrow"></span></a>';
 
                 $parentdetails = array(
                     'id' => $value['id'],
@@ -165,7 +184,7 @@ if (!function_exists('get_admin_menuchild')) {
                 $string .= get_admin_menuchild($menu_array[$value['id']], $menu_array, $parentdetails);
                 $string .= '</li>';
             } else {
-                $string .= ' <li><a href="' . admin_url($value["link"]) . '">' . $value["name"] . '</a></li>';
+                $string .= ' <li><a href="' . admin_url($value["link"]) . '">' . $link_name . '</a></li>';
             }
         }
         $string .= '</ul>';
@@ -207,10 +226,50 @@ if (!function_exists('getsequence')) {
                 $count = $count + 1;
                 $sequence = 'DEP-' . getautogen($count);
                 break;
+            case 'designation':
+                $count = Designation::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'DES-' . getautogen($count);
+                break;
+            case 'shift':
+                $count = Shift::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'SHF-' . getautogen($count);
+                break;
+            case 'bloodgroup':
+                $count = Bloodgroup::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'BG-' . getautogen($count);
+                break;
+            case 'employeestatus':
+                $count = EmployeeStatus::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'EST-' . getautogen($count);
+                break;
+            case 'employeetype':
+                $count = EmployeeType::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'ETY-' . getautogen($count);
+                break;
+            case 'document':
+                $count = Document::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'DOC-' . getautogen($count);
+                break;
             case 'role':
                 $count = UserRole::withoutGlobalScopes()->count();
                 $count = $count + 1;
                 $sequence = 'ROLE-' . getautogen($count);
+                break;
+            case 'leavetype':
+                $count = LeaveType::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'LTY-' . getautogen($count);
+                break;
+            case 'leavestatus':
+                $count = LeaveStatus::withoutGlobalScopes()->count();
+                $count = $count + 1;
+                $sequence = 'LST-' . getautogen($count);
                 break;
 
             default:
